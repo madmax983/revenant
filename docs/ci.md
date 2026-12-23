@@ -8,14 +8,46 @@ Every check runs in GitHub Actions. Each one also runs on your machine.
 | `ci.yml` | LWC Jest | `npm run test:unit:coverage` | No |
 | `ci.yml` | Global API | `npm run test:global-api`, with the packaged-view compile (`REQUIRE_APEX_LS=1`) | No |
 | `ci.yml` | Apex compile (apex-ls) | `npm run check:apex-compile`: every package folder, with no org. See the note below | No |
-| `ci.yml` | CI org script | `npm run test:ci-org`: tests for `scripts/ci-org` with a fake `sf`, and a check of the keeper steps in `apex-tests.yml` | No |
+| `ci.yml` | CI org script | `npm run test:ci-org`: tests for `scripts/ci-org` with a fake `sf`, and a check of the keeper and test selection steps in `apex-tests.yml` | No |
 | `ci.yml` | Code Analyzer | `sf code-analyzer run`, rule selector `recommended` (PMD, ESLint, regex, retire-js, CPD, flow). Fails at High or worse | No |
 | `ci.yml` | CI | One job that needs all of the above. Require this one in branch protection | No |
-| `apex-tests.yml` | Apex tests and coverage (label `run-org-tests`, nightly, on demand) | The shared CI org (or a one-off org), deploy, assign `Revenant_Admin` to the org user, make the user's file library (`scripts/ci-org/warm-file-library.apex`), all local Apex tests, org-wide coverage of at least `APEX_MIN_COVERAGE` (85) | Yes |
+| `apex-tests.yml` | Apex tests and coverage (label `run-org-tests`, nightly, on demand) | The shared CI org (or a one-off org), deploy, assign `Revenant_Admin` to the org user, make the user's file library (`scripts/ci-org/warm-file-library.apex`), all local Apex tests, org-wide coverage of at least `APEX_MIN_COVERAGE` (85). A pull request that changes only Apex runs only the relevant tests, see below | Yes |
 | `sfge.yml` | SFGE | The Code Analyzer graph engine (data-flow rules). Weekly, on main and on demand. Not on pull requests: it takes more than 10 minutes | No |
 | `determinism-lint.yml` | Rust core, sf plugin | See `docs/determinism-lint.md` | No |
 | `report-types.yml` | Static checks | See `docs/report-types.md` | No |
 | `quickstart.yml` | Static checks, Scratch org smoke | See `docs/quickstart.md` | The smoke job |
+
+## Relevant tests on a pull request (trial)
+
+A pull request with the label `run-org-tests` that changes only Apex runs only the tests
+that relate to its change. `scripts/ci-org/relevant-tests.mjs` does the work, and
+[ADR 0023](adr/0023-relevant-tests-on-pull-requests.md) has the reasons.
+
+1. `plan` compares the pull request with its base branch.
+2. `base` deploys every package folder as it is in the base branch, without tests. Salesforce
+   ignores a class that the org already has, so the change must not be in the org yet.
+3. `run` deploys only the change, as a dry run, with the test level `RunRelevantTests`.
+   Salesforce selects the tests.
+
+All tests run when:
+
+- the change has metadata that is not Apex or LWC, or a deleted or renamed class
+- the change has the submodule or the CI setup (this workflow, `scripts/ci-org`, the scratch org definition)
+- the change has no Apex
+- Salesforce finds no relevant test, or the org already has one of the changed classes
+- the run is the nightly run, or a manual run with no `base`
+
+To run all tests for an Apex-only pull request, use Actions > Apex Tests > Run workflow on
+its branch, and leave `base` empty. To see which tests an
+old change selects, set `base` and `head`. They select the files only: the run deploys and
+tests the code of the branch, not the old commit.
+
+A relevant run does not check the org-wide coverage. The nightly run does. Salesforce also
+checks that the selected tests cover 75% of each changed class. The run shows a lower value
+as a warning and does not fail for it.
+
+GitHub disables this workflow after 60 days with no repository activity. Then the nightly
+run and the label both stop. Enable it again in the Actions tab.
 
 ## The secret
 

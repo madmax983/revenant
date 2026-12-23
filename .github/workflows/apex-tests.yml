@@ -1,6 +1,9 @@
 # Apex tests on a scratch org.
 # Deploys every package folder, runs all local Apex tests with coverage, and fails when
 # the org-wide coverage is below APEX_MIN_COVERAGE.
+# A pull request that changes only Apex runs only the tests that relate to its change (the
+# test level RunRelevantTests, a trial, issue #342). That run does not check the org-wide
+# coverage. The nightly run does. See scripts/ci-org/relevant-tests.mjs.
 # Needs the DEVHUB_SFDX_AUTH_URL secret. Without it (a fork pull request), the job skips.
 #
 # The Dev Hub allows only 6 scratch org signups a day, so runs share one CI org:
@@ -31,6 +34,14 @@ on:
         description: Make a new shared CI org now (only on main)
         type: boolean
         default: false
+      base:
+        description: Run only the tests that relate to the change since this commit (empty runs all)
+        type: string
+        default: ""
+      head:
+        description: With base, the last commit of the change. It selects files only. The run tests the checked-out code
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -79,6 +90,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          # The test selection compares with the base commit.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -125,7 +138,25 @@ jobs:
           key: ci-org-v2-${{ github.run_id }}-${{ github.run_attempt }}
           lookup-only: true
           fail-on-cache-miss: true
+      # On a pull request, HEAD is the merge commit and its first parent is the base branch.
+      - name: Select the tests
+        id: select
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || inputs.base }}
+          HEAD: ${{ inputs.head || 'HEAD' }}
+        run: |
+          if [ -z "$BASE" ]; then
+            echo "tests=all" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node scripts/ci-org/relevant-tests.mjs plan --base "$BASE" --head "$HEAD" --files "$RUNNER_TEMP/change.json"
+      # Salesforce drops a class from the selection when the org already has the same class.
+      # So the org gets the base first, and the change comes with the relevant tests.
+      - name: Deploy the base of the change
+        if: steps.select.outputs.tests == 'relevant'
+        run: node scripts/ci-org/relevant-tests.mjs base --files "$RUNNER_TEMP/change.json"
       - name: Deploy
+        if: steps.select.outputs.tests != 'relevant'
         run: sf project deploy start --target-org ci --wait 60
       # The tests run as the org's admin user. The permission set gives that user the
       # field access for the Revenant objects. A run on the shared org assigns it again,
@@ -141,17 +172,32 @@ jobs:
       # here makes the library first.
       - name: Make the file library of the org user
         run: sf apex run --target-org ci --file scripts/ci-org/warm-file-library.apex
+      # When the selection cannot be trusted, run_all is true. Then all tests run.
+      - name: Run the relevant Apex tests
+        id: relevant
+        if: steps.select.outputs.tests == 'relevant'
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: >-
+          node scripts/ci-org/relevant-tests.mjs run --files "$RUNNER_TEMP/change.json"
+          --result test-results/relevant-deploy.json
+      # The relevant tests are a dry run, so the org still holds the base.
+      - name: Deploy the change
+        if: steps.relevant.outputs.run_all == 'true'
+        run: sf project deploy start --target-org ci --ignore-conflicts --wait 60
       # The full result with coverage does not fit in the default Node heap (about 4 GB).
       # The CLI aborts with exit code 134. The runner has at least 7 GB.
       - name: Run all local Apex tests
         id: tests
+        if: steps.select.outputs.tests != 'relevant' || steps.relevant.outputs.run_all == 'true'
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
           mkdir -p test-results
           sf apex run test --target-org ci --test-level RunLocalTests --code-coverage \
             --result-format json --output-dir test-results --wait 60
-      # Run after test failures too, but not when the org was never ready.
+      # Run after test failures too, but not when the org was never ready, and not after a run
+      # of only the relevant tests.
       - name: Check the coverage
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         run: |

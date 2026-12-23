@@ -1,4 +1,4 @@
-// Checks the keeper steps of the Apex workflow. Run: npm run test:ci-org
+// Checks the keeper steps and the test selection of the Apex workflow. Run: npm run test:ci-org
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -57,4 +57,33 @@ test("the delete step runs after a cancel and covers every case", () => {
     "new org that is not cached",
   );
   assert.ok(c.includes("hashFiles('.ci-org-creating') != ''"), "marker file");
+});
+
+test("all tests run unless the relevant tests ran", () => {
+  assert.equal(
+    condition("Run all local Apex tests"),
+    "steps.select.outputs.tests != 'relevant' || steps.relevant.outputs.run_all == 'true'",
+  );
+});
+
+test("the org holds the base before the relevant tests, and the change before all tests", () => {
+  const relevant = "steps.select.outputs.tests == 'relevant'";
+  assert.equal(condition("Deploy the base of the change"), relevant);
+  assert.equal(condition("Run the relevant Apex tests"), relevant);
+  assert.equal(condition("Deploy"), "steps.select.outputs.tests != 'relevant'");
+  assert.equal(condition("Deploy the change"), "steps.relevant.outputs.run_all == 'true'");
+  const names = [
+    "Select the tests",
+    "Deploy the base of the change",
+    "Run the relevant Apex tests",
+    "Deploy the change",
+    "Run all local Apex tests",
+  ].map((n) => lines.findIndex((l) => l.trim() === `- name: ${n}`));
+  assert.deepEqual(names, [...names].sort((a, b) => a - b));
+});
+
+test("the nightly run has no base, so it selects all tests", () => {
+  const body = stepBody("Select the tests").join("\n");
+  assert.ok(body.includes("github.event_name == 'pull_request' && 'HEAD^1' || inputs.base"));
+  assert.match(body, /if \[ -z "\$BASE" \]; then\s+echo "tests=all"/);
 });
