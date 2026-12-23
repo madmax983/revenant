@@ -237,6 +237,21 @@ public class StepContextTest {
     }
   }
 
+  @IsTest
+  static void asyncFractionUsesTheElasticLimitOnlyWhenItIsLarger() {
+    // Issue #341: a yield above the standard limit adds a job to the throttled
+    // queue, so the elastic limit is the base.
+    Assert.areEqual(0.5d, StepGovernor.dailyAsyncFraction(1000, 1000, 2000));
+    for (Integer elastic : new List<Integer>{ null, 0, 1000 }) {
+      Assert.areEqual(
+        0.9d,
+        StepGovernor.dailyAsyncFraction(900, 1000, elastic),
+        'Elastic ' + elastic
+      );
+    }
+    Assert.isNull(StepGovernor.dailyAsyncFraction(5, 0, null), 'No limit');
+  }
+
   // --- Inbound signal payload accessors (issue #11) ---
 
   @IsTest

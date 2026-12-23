@@ -53,7 +53,8 @@ public inherited sharing class WorkflowAsyncCapacityService {
   /**
    * @description Returns the async Apex capacity envelope. It checks the dashboard view
    * gate first.
-   * @return A map with asOfMs, status, chainAtRisk, thresholds, metrics and jobCounts.
+   * @return A map with asOfMs, status, chainAtRisk, throttled, thresholds, metrics and
+   * jobCounts.
    */
   public static Map<String, Object> asyncCapacity() {
     WorkflowDashboardSupport.checkAuthorization();
@@ -68,7 +69,8 @@ public inherited sharing class WorkflowAsyncCapacityService {
    * @description Gives the overall status for the global admission brake
    * (issue #136). No gate. Cost: max 1 SOQL. The brake calls it one time for
    * each transaction, never for an in-flight instance.
-   * @return HEALTHY, DEGRADED, CRITICAL or UNKNOWN, or null when the read fails.
+   * @return HEALTHY, DEGRADED, THROTTLED, CRITICAL or UNKNOWN, or null when the read
+   * fails.
    */
   public static String currentStatus() {
     try {

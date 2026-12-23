@@ -16,8 +16,10 @@ public inherited sharing class GlobalAdmissionPolicy {
 
   /** @description The operator emergency stop is on. */
   public static final String REASON_EMERGENCY_STOP = 'EMERGENCY_STOP';
-  /** @description Auto-brake is on and the capacity status is Critical. */
+  /** @description A capacity brake is on and the capacity status is Critical. */
   public static final String REASON_CAPACITY_CRITICAL = 'CAPACITY_CRITICAL';
+  /** @description Brake-on-throttle is on and the capacity status is Throttled. */
+  public static final String REASON_CAPACITY_THROTTLED = 'CAPACITY_THROTTLED';
   /** @description The global slot count is at the ceiling. */
   public static final String REASON_CEILING = 'CEILING';
 
@@ -27,6 +29,8 @@ public inherited sharing class GlobalAdmissionPolicy {
     public Boolean emergencyStop = false;
     /** @description Auto-brake config. */
     public Boolean autoBrake = false;
+    /** @description Brake-on-throttle config. It brakes on Throttled and Critical. */
+    public Boolean brakeOnThrottle = false;
     /** @description The #129 capacity status, or null. */
     public String capacityStatus;
     /** @description The ceiling (positive), or null for no ceiling. */
@@ -62,10 +66,16 @@ public inherited sharing class GlobalAdmissionPolicy {
       d.reasons.add(REASON_EMERGENCY_STOP);
     }
     if (
-      i.autoBrake == true &&
+      readsCapacity(i) &&
       i.capacityStatus == AsyncCapacityEvaluator.STATUS_CRITICAL
     ) {
       d.reasons.add(REASON_CAPACITY_CRITICAL);
+    }
+    if (
+      i.brakeOnThrottle == true &&
+      i.capacityStatus == AsyncCapacityEvaluator.STATUS_THROTTLED
+    ) {
+      d.reasons.add(REASON_CAPACITY_THROTTLED);
     }
     if (i.ceiling != null && i.inFlight != null && i.inFlight >= i.ceiling) {
       d.reasons.add(REASON_CEILING);
@@ -78,10 +88,19 @@ public inherited sharing class GlobalAdmissionPolicy {
   /**
    * @description Tells if a control is set.
    * @param i The config values.
-   * @return True when the emergency stop, the auto-brake or a ceiling is set.
+   * @return True when the emergency stop, a capacity brake or a ceiling is set.
    */
   public static Boolean isGoverned(Inputs i) {
-    return i.emergencyStop == true || i.autoBrake == true || i.ceiling != null;
+    return i.emergencyStop == true || readsCapacity(i) || i.ceiling != null;
+  }
+
+  /**
+   * @description Tells if a capacity brake is on, so the brake needs the #129 status.
+   * @param i The config values.
+   * @return True when the auto-brake or the brake-on-throttle is set.
+   */
+  public static Boolean readsCapacity(Inputs i) {
+    return i.autoBrake == true || i.brakeOnThrottle == true;
   }
 
   /**

@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-09-28
 - **Issue:** #129
-- **Amended:** 2026-10-07 (#280)
+- **Amended:** 2026-10-07 (#280), 2026-12-23 (#341, ADR 0023: decision 5)
 
 ## Context
 

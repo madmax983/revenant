@@ -61,6 +61,56 @@ private class GlobalAdmissionPolicyTest {
   }
 
   @IsTest
+  static void autoBrakeAloneIgnoresThrottled() {
+    System.runAs(new User(Id = UserInfo.getUserId())) {
+      GlobalAdmissionPolicy.Inputs i = inputs();
+      i.autoBrake = true;
+      i.capacityStatus = 'THROTTLED';
+      Assert.isFalse(
+        GlobalAdmissionPolicy.decide(i).braked,
+        'The Critical brake does not brake on Throttled'
+      );
+    }
+  }
+
+  @IsTest
+  static void brakeOnThrottleEngagesOnThrottledAndCritical() {
+    System.runAs(new User(Id = UserInfo.getUserId())) {
+      Map<String, String> expected = new Map<String, String>{
+        'THROTTLED' => GlobalAdmissionPolicy.REASON_CAPACITY_THROTTLED,
+        'CRITICAL' => GlobalAdmissionPolicy.REASON_CAPACITY_CRITICAL
+      };
+      for (String status : expected.keySet()) {
+        GlobalAdmissionPolicy.Inputs i = inputs();
+        i.brakeOnThrottle = true;
+        i.capacityStatus = status;
+        GlobalAdmissionPolicy.Decision d = GlobalAdmissionPolicy.decide(i);
+        Assert.areEqual(
+          new List<String>{ expected.get(status) },
+          d.reasons,
+          status + ' gives one reason'
+        );
+        Assert.isTrue(d.braked, status + ' brakes');
+      }
+      for (
+        String status : new List<String>{
+          'HEALTHY',
+          'DEGRADED',
+          'UNKNOWN',
+          null
+        }
+      ) {
+        GlobalAdmissionPolicy.Inputs i = inputs();
+        i.brakeOnThrottle = true;
+        i.capacityStatus = status;
+        GlobalAdmissionPolicy.Decision d = GlobalAdmissionPolicy.decide(i);
+        Assert.isTrue(d.governed, 'Brake-on-throttle governs');
+        Assert.isFalse(d.braked, status + ' does not brake');
+      }
+    }
+  }
+
+  @IsTest
   static void capacityFailsOpen() {
     System.runAs(new User(Id = UserInfo.getUserId())) {
       for (String status : new List<String>{ 'UNKNOWN', null, 'toString' }) {

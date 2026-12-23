@@ -29,6 +29,13 @@
                 </div>
             </template>
 
+            <template if:true={showThrottled}>
+                <div data-id="capacity-throttled" role="status" class="slds-notify slds-notify_alert slds-theme_warning slds-m-bottom_small">
+                    <lightning-icon icon-name="utility:warning" size="x-small" class="slds-m-right_x-small"></lightning-icon>
+                    <p><strong>Async Apex is throttled.</strong> The org is above its standard daily limit. Running instances continue, but each handoff can wait longer.</p>
+                </div>
+            </template>
+
             <div class="slds-box">
                 <table class="slds-table slds-table_cell-buffer slds-no-row-hover" aria-label="Async Apex capacity">
                     <thead>
@@ -45,7 +52,7 @@
                                 <td>
                                     {m.label}
                                     <template if:true={m.isElastic}>
-                                        <div class="slds-text-body_small slds-text-color_weak">Elastic limit</div>
+                                        <div class="slds-text-body_small slds-text-color_weak" data-id="metric-elastic">{m.elasticLabel}</div>
                                     </template>
                                 </td>
                                 <td>{m.usageLabel}</td>

@@ -1,6 +1,6 @@
 /**
  * @description Reads the global admission state for System Doctor (issue
- * #136). Cost: max 3 SOQL (the capacity read when auto-brake is on, the
+ * #136). Cost: max 3 SOQL (the capacity read when a capacity brake is on, the
  * counter row when a ceiling is set, and one bounded parked count). No DML.
  */
 public inherited sharing class GlobalAdmissionStatusService {
@@ -12,8 +12,8 @@ public inherited sharing class GlobalAdmissionStatusService {
    * @description Returns the global admission envelope. It checks the dashboard
    * view gate first.
    * @return A map with asOfMs, state (OPEN or BRAKED), governed, reason,
-   * reasons, emergencyStop, autoBrake, capacityStatus, ceiling, inFlight,
-   * parkedCount and parkedCapped.
+   * reasons, emergencyStop, autoBrake, brakeOnThrottle, capacityStatus, ceiling,
+   * inFlight, parkedCount and parkedCapped.
    */
   public static Map<String, Object> read() {
     WorkflowDashboardSupport.checkAuthorization();
@@ -44,6 +44,7 @@ public inherited sharing class GlobalAdmissionStatusService {
       'reasons' => d.reasons,
       'emergencyStop' => i.emergencyStop,
       'autoBrake' => i.autoBrake,
+      'brakeOnThrottle' => i.brakeOnThrottle,
       'capacityStatus' => i.capacityStatus,
       'ceiling' => i.ceiling,
       'inFlight' => i.inFlight,

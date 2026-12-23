@@ -5,7 +5,7 @@
  * Cost per transaction (the engine keeps the decision for the transaction):
  * - No control set: 0 SOQL. The config is custom metadata.
  * - Emergency stop on: 0 SOQL.
- * - Auto-brake on: +1 SOQL, the #129 AsyncApexJob read (max 2,001 rows).
+ * - A capacity brake on (Critical, or Throttled and Critical): +1 SOQL, the #129 AsyncApexJob read (max 2,001 rows).
  * - Ceiling set: +1 SOQL, the global counter row (no lock). A start below the
  *   ceiling also reads the oldest parked starts (+1 SOQL, indexed, max 10
  *   rows). If they exist, it sends them to the gate (RUN_STEP events). It
@@ -275,7 +275,7 @@ public inherited sharing class GlobalAdmissionBrake {
     if (i.emergencyStop && !full) {
       return GlobalAdmissionPolicy.decide(i);
     }
-    if (i.autoBrake) {
+    if (GlobalAdmissionPolicy.readsCapacity(i)) {
       i.capacityStatus = readCapacityStatus();
     }
     if (i.ceiling != null) {
@@ -295,6 +295,7 @@ public inherited sharing class GlobalAdmissionBrake {
     }
     i.emergencyStop = config.Emergency_Stop__c == true;
     i.autoBrake = config.Auto_Brake_On_Capacity__c == true;
+    i.brakeOnThrottle = config.Auto_Brake_On_Throttle__c == true;
     i.ceiling = GlobalAdmissionPolicy.normalizeCeiling(
       config.Global_Max_Active_Instances__c
     );

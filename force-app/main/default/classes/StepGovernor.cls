@@ -60,8 +60,8 @@ public inherited sharing class StepGovernor {
     return max > 0 && ((Double) current / max) > 0.80;
   }
 
-  // Daily Async Apex Executions fraction (accounts for Beta Elastic Limits if
-  // enabled). Uses the test mock when set, else the cached org-limit reading.
+  // Daily Async Apex Executions fraction. Uses the test mock when set, else the
+  // cached org-limit reading.
   private static Double asyncExecutionsFraction() {
     if (mockAsyncExecutionsFraction != null) {
       return mockAsyncExecutionsFraction;
@@ -74,14 +74,38 @@ public inherited sharing class StepGovernor {
       return null;
     }
     System.OrgLimit dailyLimitObj = limitsMap.get('DailyAsyncApexExecutions');
-    Integer limitValue = dailyLimitObj.getValue();
-    Integer maxLimit = dailyLimitObj.getLimit();
+    Integer elasticLimit = null;
     if (limitsMap.containsKey('DailyAsyncApexElasticExecutions')) {
-      maxLimit = limitsMap.get('DailyAsyncApexElasticExecutions').getLimit();
+      elasticLimit = limitsMap.get('DailyAsyncApexElasticExecutions')
+        .getLimit();
     }
-    if (maxLimit > 0) {
-      cachedAsyncFraction = (Double) limitValue / maxLimit;
-    }
+    cachedAsyncFraction = dailyAsyncFraction(
+      dailyLimitObj.getValue(),
+      dailyLimitObj.getLimit(),
+      elasticLimit
+    );
     return cachedAsyncFraction;
+  }
+
+  /**
+   * @description Used / the limit at which the enqueue fails. This is the elastic limit
+   * when it gives more capacity. The standard limit is not used then: above it, jobs are
+   * only throttled, and a yield adds one more job to the throttled queue (#341).
+   * @param used The daily executions used.
+   * @param standardLimit The standard daily limit.
+   * @param elasticLimit The elastic daily limit, or null.
+   * @return The fraction, or null when there is no limit above 0.
+   */
+  @TestVisible
+  private static Double dailyAsyncFraction(
+    Integer used,
+    Integer standardLimit,
+    Integer elasticLimit
+  ) {
+    Integer maxLimit = AsyncCapacityEvaluator.effectiveDailyLimit(
+      standardLimit,
+      elasticLimit
+    );
+    return maxLimit != null && maxLimit > 0 ? (Double) used / maxLimit : null;
   }
 }

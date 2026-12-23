@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Auto_Brake_On_Throttle__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>When you select this box, a new start parks while the async Apex capacity status is Throttled or Critical (issue #341). Throttled: the org used its standard daily limit and runs on its elastic limit. Unknown does not park. In-flight instances continue. Default: off.</description>
+    <externalId>false</externalId>
+    <fieldManageability>SubscriberControlled</fieldManageability>
+    <inlineHelpText>Parks new starts while async capacity is Throttled or Critical.</inlineHelpText>
+    <label>Auto Brake On Throttle</label>
+    <type>Checkbox</type>
+</CustomField>

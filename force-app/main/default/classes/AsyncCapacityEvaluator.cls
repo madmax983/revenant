@@ -11,6 +11,11 @@ public inherited sharing class AsyncCapacityEvaluator {
   public static final String STATUS_HEALTHY = 'HEALTHY';
   /** @description Percent is at or above the warn threshold. */
   public static final String STATUS_DEGRADED = 'DEGRADED';
+  /**
+   * @description Daily use is at or above the standard limit, and the elastic limit
+   * still has capacity (#341). Jobs run at a throttled rate. The enqueue still works.
+   */
+  public static final String STATUS_THROTTLED = 'THROTTLED';
   /** @description Percent is at or above the critical threshold. */
   public static final String STATUS_CRITICAL = 'CRITICAL';
   /** @description No usable data or limit. */
@@ -48,7 +53,8 @@ public inherited sharing class AsyncCapacityEvaluator {
     STATUS_HEALTHY => 0,
     STATUS_UNKNOWN => 1,
     STATUS_DEGRADED => 2,
-    STATUS_CRITICAL => 3
+    STATUS_THROTTLED => 3,
+    STATUS_CRITICAL => 4
   };
 
   /**
@@ -166,7 +172,8 @@ public inherited sharing class AsyncCapacityEvaluator {
   }
 
   /**
-   * @description Gives the worst status. Rank: Critical, Degraded, Unknown, Healthy.
+   * @description Gives the worst status. Rank: Critical, Throttled, Degraded, Unknown,
+   * Healthy.
    * @param statuses The statuses. Values that are not ranked are ignored.
    * @return The worst status, or STATUS_UNKNOWN when no status is ranked.
    */
@@ -187,7 +194,9 @@ public inherited sharing class AsyncCapacityEvaluator {
    * @description Builds the panel envelope (without asOfMs) from one reading.
    * @param r The reading.
    * @param t The thresholds.
-   * @return A map with status, chainAtRisk, thresholds, metrics and jobCounts.
+   * @return A map with status, chainAtRisk, throttled, thresholds, metrics and
+   * jobCounts. With an elastic limit, each metric also has standardLimit and
+   * standardPercent. Else they are null.
    */
   public static Map<String, Object> evaluate(Reading r, Thresholds t) {
     Map<String, Object> daily = metric(
@@ -203,13 +212,19 @@ public inherited sharing class AsyncCapacityEvaluator {
     );
     backlog.put('capped', r.jobsCapped);
     backlog.put('lowerBound', isLowerBound(r));
+    putStandard(daily, usesElastic(r) ? r.dailyLimit : null);
+    putStandard(backlog, standardExecutionsLeft(r));
+    Boolean throttled = isThrottled(r);
     List<Map<String, Object>> metrics = new List<Map<String, Object>>{
       daily,
       backlog
     };
     List<String> statuses = new List<String>();
     for (Map<String, Object> m : metrics) {
-      String status = classify((Decimal) m.get('percent'), t);
+      String status = classifyMetric(m, t);
+      if (m === daily && throttled && status != STATUS_CRITICAL) {
+        status = STATUS_THROTTLED;
+      }
       // A lower bound can prove Critical only.
       if (m.get('lowerBound') == true && status != STATUS_CRITICAL) {
         status = STATUS_UNKNOWN;
@@ -220,6 +235,7 @@ public inherited sharing class AsyncCapacityEvaluator {
     return new Map<String, Object>{
       'status' => worst(statuses),
       'chainAtRisk' => statuses.contains(STATUS_CRITICAL),
+      'throttled' => throttled,
       'warnPercent' => t.warn,
       'critPercent' => t.crit,
       'thresholdSource' => t.source,
@@ -240,6 +256,30 @@ public inherited sharing class AsyncCapacityEvaluator {
       'limit' => limitValue,
       'percent' => percentOf(used, limitValue)
     };
+  }
+
+  // Adds the use of the standard limit, where throttling starts.
+  private static void putStandard(
+    Map<String, Object> m,
+    Integer standardLimit
+  ) {
+    m.put('standardLimit', standardLimit);
+    m.put('standardPercent', percentOf((Integer) m.get('used'), standardLimit));
+  }
+
+  // The percent of the limit gives the status. When use of the standard limit is at or above
+  // the warn threshold, throttling is near, so a Healthy metric is Degraded.
+  private static String classifyMetric(Map<String, Object> m, Thresholds t) {
+    String status = classify((Decimal) m.get('percent'), t);
+    Decimal standardPercent = (Decimal) m.get('standardPercent');
+    if (
+      status == STATUS_HEALTHY &&
+      standardPercent != null &&
+      standardPercent >= t.warn
+    ) {
+      return STATUS_DEGRADED;
+    }
+    return status;
   }
 
   // Holding + Queued + Processing + Preparing. Null when the job read failed.
@@ -263,14 +303,51 @@ public inherited sharing class AsyncCapacityEvaluator {
     return r.pendingExecutions != null ? r.pendingExecutions : pendingJobs(r);
   }
 
-  // True when the org has an elastic limit above 0. StepGovernor uses the same rule.
-  private static Boolean usesElastic(Reading r) {
-    return r.dailyElasticLimit != null && r.dailyElasticLimit > 0;
+  /**
+   * @description Gives the daily limit at which the enqueue fails. StepGovernor uses
+   * the same rule. An elastic limit that is not above the standard limit gives no
+   * more capacity (for example in a sandbox), so the standard limit applies.
+   * @param standardLimit The DailyAsyncApexExecutions limit, or null.
+   * @param elasticLimit The DailyAsyncApexElasticExecutions limit (the total, not only
+   * the added part), or null.
+   * @return The larger limit, or null when the standard limit is not known.
+   */
+  public static Integer effectiveDailyLimit(
+    Integer standardLimit,
+    Integer elasticLimit
+  ) {
+    return hasElasticCapacity(standardLimit, elasticLimit)
+      ? elasticLimit
+      : standardLimit;
   }
 
-  // The elastic limit when the org has one, else the base daily limit.
+  private static Boolean hasElasticCapacity(
+    Integer standardLimit,
+    Integer elasticLimit
+  ) {
+    return standardLimit != null &&
+      elasticLimit != null &&
+      elasticLimit > standardLimit;
+  }
+
+  private static Boolean usesElastic(Reading r) {
+    return hasElasticCapacity(r.dailyLimit, r.dailyElasticLimit);
+  }
+
   private static Integer dailyLimit(Reading r) {
-    return usesElastic(r) ? r.dailyElasticLimit : r.dailyLimit;
+    return effectiveDailyLimit(r.dailyLimit, r.dailyElasticLimit);
+  }
+
+  // True when the org runs on its elastic capacity.
+  private static Boolean isThrottled(Reading r) {
+    return usesElastic(r) && r.dailyUsed != null && r.dailyUsed >= r.dailyLimit;
+  }
+
+  // Executions left before throttling starts. Null when the org has no elastic limit.
+  private static Integer standardExecutionsLeft(Reading r) {
+    return usesElastic(r) && r.dailyUsed != null
+      ? r.dailyLimit - r.dailyUsed
+      : null;
   }
 
   // Daily limit minus daily used. Null when the daily values are not known.
