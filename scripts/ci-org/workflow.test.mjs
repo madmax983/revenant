@@ -1,4 +1,4 @@
-// Checks the keeper steps of the Apex workflow. Run: npm run test:ci-org
+// Checks the keeper steps and the test selection of the Apex workflow. Run: npm run test:ci-org
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -57,4 +57,17 @@ test("the delete step runs after a cancel and covers every case", () => {
     "new org that is not cached",
   );
   assert.ok(c.includes("hashFiles('.ci-org-creating') != ''"), "marker file");
+});
+
+test("all tests run unless the relevant tests ran", () => {
+  assert.equal(
+    condition("Run all local Apex tests"),
+    "steps.select.outputs.tests != 'relevant' || steps.relevant.outputs.run_all == 'true'",
+  );
+});
+
+test("the nightly run has no base, so it selects all tests", () => {
+  const body = stepBody("Select the tests").join("\n");
+  assert.ok(body.includes("github.event_name == 'pull_request' && 'HEAD^1' || inputs.base"));
+  assert.match(body, /if \[ -z "\$BASE" \]; then\s+echo "tests=all"/);
 });
