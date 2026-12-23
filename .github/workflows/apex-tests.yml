@@ -138,7 +138,25 @@ jobs:
           key: ci-org-v2-${{ github.run_id }}-${{ github.run_attempt }}
           lookup-only: true
           fail-on-cache-miss: true
+      # On a pull request, HEAD is the merge commit and its first parent is the base branch.
+      - name: Select the tests
+        id: select
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || inputs.base }}
+          HEAD: ${{ inputs.head || 'HEAD' }}
+        run: |
+          if [ -z "$BASE" ]; then
+            echo "tests=all" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node scripts/ci-org/relevant-tests.mjs plan --base "$BASE" --head "$HEAD" --files "$RUNNER_TEMP/change.json"
+      # Salesforce drops a class from the selection when the org already has the same class.
+      # So the org gets the base first, and the change comes with the relevant tests.
+      - name: Deploy the base of the change
+        if: steps.select.outputs.tests == 'relevant'
+        run: node scripts/ci-org/relevant-tests.mjs base --files "$RUNNER_TEMP/change.json"
       - name: Deploy
+        if: steps.select.outputs.tests != 'relevant'
         run: sf project deploy start --target-org ci --wait 60
       # The tests run as the org's admin user. The permission set gives that user the
       # field access for the Revenant objects. A run on the shared org assigns it again,
@@ -154,27 +172,19 @@ jobs:
       # here makes the library first.
       - name: Make the file library of the org user
         run: sf apex run --target-org ci --file scripts/ci-org/warm-file-library.apex
-      # On a pull request, HEAD is the merge commit and its first parent is the base branch.
-      - name: Select the tests
-        id: select
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || inputs.base }}
-          HEAD: ${{ inputs.head || 'HEAD' }}
-        run: |
-          if [ -z "$BASE" ]; then
-            echo "tests=all" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          node scripts/ci-org/relevant-tests.mjs plan --base "$BASE" --head "$HEAD" --files "$RUNNER_TEMP/changed-apex.json"
-      # When no test is relevant, run_all is true and the next step runs all tests.
+      # When the selection cannot be trusted, run_all is true. Then all tests run.
       - name: Run the relevant Apex tests
         id: relevant
         if: steps.select.outputs.tests == 'relevant'
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: >-
-          node scripts/ci-org/relevant-tests.mjs run --files "$RUNNER_TEMP/changed-apex.json"
+          node scripts/ci-org/relevant-tests.mjs run --files "$RUNNER_TEMP/change.json"
           --result test-results/relevant-deploy.json
+      # The relevant tests are a dry run, so the org still holds the base.
+      - name: Deploy the change
+        if: steps.relevant.outputs.run_all == 'true'
+        run: sf project deploy start --target-org ci --ignore-conflicts --wait 60
       # The full result with coverage does not fit in the default Node heap (about 4 GB).
       # The CLI aborts with exit code 134. The runner has at least 7 GB.
       - name: Run all local Apex tests

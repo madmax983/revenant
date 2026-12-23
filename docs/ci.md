@@ -23,17 +23,18 @@ A pull request with the label `run-org-tests` that changes only Apex runs only t
 that relate to its change. `scripts/ci-org/relevant-tests.mjs` does the work, and
 [ADR 0023](adr/0023-relevant-tests-on-pull-requests.md) has the reasons.
 
-1. The run deploys every package folder, without tests, as all runs do.
-2. `plan` compares the pull request with its base branch.
-3. `run` deploys only the changed Apex again, as a dry run, with the test level
-   `RunRelevantTests`. Salesforce selects the tests.
+1. `plan` compares the pull request with its base branch.
+2. `base` deploys every package folder as it is in the base branch, without tests. Salesforce
+   ignores a class that the org already has, so the change must not be in the org yet.
+3. `run` deploys only the change, as a dry run, with the test level `RunRelevantTests`.
+   Salesforce selects the tests.
 
 All tests run when:
 
 - the change has metadata that is not Apex or LWC, or a deleted or renamed class
 - the change has the submodule or the CI setup (this workflow, `scripts/ci-org`, the scratch org definition)
 - the change has no Apex
-- Salesforce finds no relevant test
+- Salesforce finds no relevant test, or the org already has one of the changed classes
 - the run is the nightly run, or a manual run with no `base`
 
 To run all tests for an Apex-only pull request, use Actions > Apex Tests > Run workflow on

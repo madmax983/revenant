@@ -2,13 +2,16 @@
 // Runs only the Apex tests that relate to a pull request (issue #342).
 //
 //   plan  compares the change with a base commit. It selects "relevant" when the change to
-//         the package folders is only added or modified Apex, else "all". It writes the
-//         changed Apex files to --files.
-//   run   deploys those files with the test level RunRelevantTests. The level looks at the
-//         components in the deployment, so the deployment must hold only the change. It is a
-//         dry run: the workflow has already deployed everything.
+//         the package folders is only added or modified Apex and LWC, else "all". It writes
+//         the change to --files.
+//   base  deploys every package folder, with the changed files as they are in the base commit.
+//   run   deploys the change with the test level RunRelevantTests, as a dry run.
+//
+// The order matters. Salesforce drops a class from the selection when the org already has the
+// same class. So the org must hold the base, and not the change, before "run".
 //
 // Run: node scripts/ci-org/relevant-tests.mjs plan --base <commit> [--head <commit>] --files <path>
+//      node scripts/ci-org/relevant-tests.mjs base --files <path>
 //      node scripts/ci-org/relevant-tests.mjs run --files <path> --result <path>
 // Env: GITHUB_OUTPUT, GITHUB_STEP_SUMMARY (both optional).
 import { execFileSync, spawnSync } from "node:child_process";
@@ -19,6 +22,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
@@ -47,37 +51,43 @@ export function parseDiff(text) {
 }
 
 /**
- * Selects the tests for a change. Returns { tests, reason, files }: tests is "relevant" or
- * "all", and files holds the Apex source files to deploy. Anything the test level may not
+ * Selects the tests for a change. Returns { tests, reason, sources, changes }: tests is
+ * "relevant" or "all", sources holds the paths to deploy, and changes holds the changed files. Anything the test level may not
  * trace back to a test (metadata, a deleted class, the submodule) selects "all".
  */
 export function plan(changes, packageDirs) {
-  const all = (reason) => ({ tests: "all", reason, files: [] });
-  const files = new Set();
+  const all = (reason) => ({ tests: "all", reason, sources: [], changes: [] });
+  const apex = new Set();
+  const bundles = new Set();
+  const inPackages = [];
   for (const { status, path } of changes) {
     if (CI_SETUP.some((re) => re.test(path))) return all(`${path} is part of the CI setup`);
     // A submodule change shows as the submodule folder, which holds a package folder.
     const inPackage = packageDirs.some(
       (dir) => path.startsWith(`${dir}/`) || dir.startsWith(`${path}/`),
     );
-    // LWC has its own Jest job, and no Apex test depends on it.
-    if (!inPackage || /\/lwc\//.test(path)) continue;
-    if (!APEX.test(path)) return all(`${path} is not Apex`);
+    if (!inPackage) continue;
+    const bundle = path.match(/^.*\/lwc\/[^/]+(?=\/)/)?.[0];
+    if (!bundle && !APEX.test(path)) return all(`${path} is not Apex or LWC`);
     if (status !== "A" && status !== "M") return all(`${path} has the change type ${status}`);
-    files.add(path.replace(/-meta\.xml$/, ""));
+    if (bundle) bundles.add(bundle);
+    else apex.add(path.replace(/-meta\.xml$/, ""));
+    inPackages.push({ status, path });
   }
-  if (files.size === 0) return all("the change has no Apex");
+  if (apex.size === 0) return all("the change has no Apex");
   return {
     tests: "relevant",
-    reason: `the change to the package folders is only Apex (${files.size} files)`,
-    files: [...files].sort(),
+    reason: `the change to the package folders is only Apex and LWC (${apex.size} Apex files)`,
+    sources: [...apex, ...bundles].sort(),
+    changes: inPackages,
   };
 }
 
 /**
  * Reads the `sf project deploy start --json` output. Returns { outcome, lines }: outcome is
- * "passed", "failed" or "none". "none" is a good deployment that ran no test: the caller
- * must run all tests, so that such a run is never green.
+ * "passed", "failed" or "none". "none" is a good deployment with a selection that cannot be
+ * trusted: it ran no test, or the org already had one of the classes. The caller must run all
+ * tests, so that such a run is never green.
  */
 export function evaluate(json) {
   const r = json?.result;
@@ -95,9 +105,12 @@ export function evaluate(json) {
     ...failures.map((f) => `Test ${f.name}.${f.methodName}: ${f.message}`),
     ...warnings.map((w) => `Coverage ${w.name ?? ""}: ${w.message}`),
   ];
+  const same = list(r?.files).filter((f) => /^Apex/.test(f.type) && f.state === "Unchanged");
+  const unchanged = [...new Set(same.map((f) => f.fullName))];
+  lines.push(...unchanged.map((name) => `The org already had this version of ${name}`));
   const good = json?.status === 0 && r?.success === true && failures.length === 0;
   if (!good) return { outcome: "failed", lines };
-  return { outcome: ran > 0 ? "passed" : "none", lines };
+  return { outcome: ran > 0 && unchanged.length === 0 ? "passed" : "none", lines };
 }
 
 function output(env, name, value) {
@@ -124,16 +137,42 @@ function runPlan({ base, head = "HEAD", files }, env) {
   const project = JSON.parse(readFileSync("sfdx-project.json", "utf8"));
   let result = plan(parseDiff(diff), project.packageDirectories.map((d) => d.path));
   // --head selects the files, but the deployment uses the checked-out code.
-  const gone = result.files.find((f) => !existsSync(f));
-  if (gone) result = { tests: "all", reason: `${gone} is not in the checked-out code`, files: [] };
-  writeFileSync(files, JSON.stringify(result.files));
+  const gone = result.sources.find((f) => !existsSync(f));
+  if (gone) result = { ...plan([], []), reason: `${gone} is not in the checked-out code` };
+  const { sources, changes } = result;
+  writeFileSync(files, JSON.stringify({ base, sources, changes }));
   output(env, "tests", result.tests);
   summary(env, "Apex test selection", [`Tests: ${result.tests}, because ${result.reason}.`]);
 }
 
+function readPlan(files) {
+  const saved = JSON.parse(readFileSync(files, "utf8"));
+  if (saved.sources.length === 0) throw new Error("The plan has no file to deploy.");
+  return saved;
+}
+
+function deployBase({ files }) {
+  const { base, changes } = readPlan(files);
+  const git = (...args) => execFileSync("git", args, { stdio: "inherit" });
+  const paths = changes.map((c) => c.path);
+  const modified = changes.filter((c) => c.status === "M").map((c) => c.path);
+  let status;
+  try {
+    if (modified.length > 0) git("checkout", base, "--", ...modified);
+    for (const c of changes) if (c.status === "A") rmSync(c.path, { force: true });
+    status = spawnSync(
+      "sf",
+      ["project", "deploy", "start", "--target-org", "ci", "--ignore-conflicts", "--wait", "60"],
+      { stdio: "inherit" },
+    ).status;
+  } finally {
+    git("checkout", "HEAD", "--", ...paths);
+  }
+  if (status !== 0) throw new Error("The deployment of the base failed.");
+}
+
 function runTests({ files, result }, env) {
-  const sources = JSON.parse(readFileSync(files, "utf8"));
-  if (sources.length === 0) throw new Error("run needs at least one Apex file.");
+  const { sources } = readPlan(files);
   mkdirSync(dirname(result), { recursive: true });
   // The JSON goes to the file directly. With coverage it can be too large for a pipe buffer.
   const fd = openSync(result, "w");
@@ -159,7 +198,7 @@ function runTests({ files, result }, env) {
   const { outcome, lines } = evaluate(json);
   summary(env, "Relevant Apex tests", lines);
   output(env, "run_all", outcome === "none");
-  if (outcome === "none") console.log("::warning::No relevant test ran. Running all tests.");
+  if (outcome === "none") console.log("::warning::The selection cannot be trusted. Running all tests.");
   if (outcome === "failed") throw new Error("The relevant Apex tests did not pass.");
 }
 
@@ -182,8 +221,9 @@ export function parseArgs(argv) {
 export function main(argv, env = process.env) {
   const args = parseArgs(argv);
   if (args.command === "plan" && args.files) return runPlan(args, env);
+  if (args.command === "base" && args.files) return deployBase(args);
   if (args.command === "run" && args.files && args.result) return runTests(args, env);
-  throw new Error("Usage: relevant-tests.mjs plan --base <commit> [--head <commit>] --files <path> | run --files <path> --result <path>");
+  throw new Error("Usage: relevant-tests.mjs plan --base <commit> [--head <commit>] --files <path> | base --files <path> | run --files <path> --result <path>");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
