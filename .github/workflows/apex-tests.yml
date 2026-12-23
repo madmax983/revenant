@@ -39,7 +39,7 @@ on:
         type: string
         default: ""
       head:
-        description: With base, the last commit of the change (empty is the checked-out commit)
+        description: With base, the last commit of the change. It selects files only. The run tests the checked-out code
         type: string
         default: ""
 

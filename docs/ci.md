@@ -37,7 +37,9 @@ All tests run when:
 - the run is the nightly run, or a manual run with no `base`
 
 To run all tests for an Apex-only pull request, use Actions > Apex Tests > Run workflow on
-its branch, and leave `base` empty. To replay an old change, set `base` and `head`.
+its branch, and leave `base` empty. To see which tests an
+old change selects, set `base` and `head`. They select the files only: the run deploys and
+tests the code of the branch, not the old commit.
 
 A relevant run does not check the org-wide coverage. The nightly run does.
 

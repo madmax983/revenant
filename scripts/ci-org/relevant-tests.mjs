@@ -15,6 +15,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   closeSync,
+  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -121,7 +122,10 @@ function runPlan({ base, head = "HEAD", files }, env) {
     { encoding: "utf8", maxBuffer: 1 << 28 },
   );
   const project = JSON.parse(readFileSync("sfdx-project.json", "utf8"));
-  const result = plan(parseDiff(diff), project.packageDirectories.map((d) => d.path));
+  let result = plan(parseDiff(diff), project.packageDirectories.map((d) => d.path));
+  // --head selects the files, but the deployment uses the checked-out code.
+  const gone = result.files.find((f) => !existsSync(f));
+  if (gone) result = { tests: "all", reason: `${gone} is not in the checked-out code`, files: [] };
   writeFileSync(files, JSON.stringify(result.files));
   output(env, "tests", result.tests);
   summary(env, "Apex test selection", [`Tests: ${result.tests}, because ${result.reason}.`]);
