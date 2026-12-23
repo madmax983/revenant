@@ -86,12 +86,36 @@ test("evaluate: one failure is an object, not a list, and is named", () => {
   assert.ok(e.lines.includes("Test ATest.m: boom"));
 });
 
-test("evaluate: a failed deployment with passing tests is failed", () => {
-  const json = deployed({ numTestsRun: 4, codeCoverageWarnings: { name: "A", message: "low" } });
-  json.result.success = false;
-  const e = evaluate(json);
-  assert.equal(e.outcome, "failed");
+// The shape of the second trial: all tests passed, and one class was below 75%.
+const lowCoverage = (over = {}) => ({
+  status: 1,
+  result: {
+    ...{ done: true, success: false, status: "Failed", numberTestsTotal: 4 },
+    ...{ numberTestErrors: 0, numberComponentErrors: 0 },
+    details: {
+      runTestResult: { numTestsRun: 4, codeCoverageWarnings: { name: "A", message: "low" } },
+    },
+    ...over,
+  },
+});
+
+test("evaluate: low coverage of one class is a warning when every test passed", () => {
+  const e = evaluate(lowCoverage());
+  assert.equal(e.outcome, "passed");
   assert.ok(e.lines.includes("Coverage A: low"));
+});
+
+test("evaluate: low coverage does not hide another failure", () => {
+  for (const over of [
+    { numberTestErrors: 1 },
+    { numberComponentErrors: 1 },
+    { numberTestsTotal: 5 },
+    { errorMessage: "UNKNOWN_EXCEPTION" },
+    { status: "Canceled" },
+    { details: { runTestResult: { numTestsRun: 4 } } },
+  ]) {
+    assert.equal(evaluate(lowCoverage(over)).outcome, "failed", JSON.stringify(over));
+  }
 });
 
 // Runs the script with a fake `sf` that prints `json` and records its arguments.

@@ -15,7 +15,19 @@ A labelled pull request ran every local Apex test. The tests took 35 of 37 minut
 3. A second deployment holds only the change and uses `RunRelevantTests`. It is a dry run, so the org keeps the base.
 4. The order matters. Salesforce drops a class from the selection when the org already has the same class. The first trial deployed the change before step 3, and Salesforce selected 0 tests.
 5. A run that selects no test, or that finds a class unchanged in the org, deploys the change and runs all tests.
-6. The nightly run on `main` runs all tests. It is the only gate for the 85% org-wide coverage.
+6. Salesforce fails the second deployment when the selected tests cover less than 75% of one class. The run reports this as a warning. `WorkflowPauseResumeDrainer` has 66% with all tests too.
+7. The nightly run on `main` runs all tests. It is the only gate for the 85% org-wide coverage.
+
+## Trial result
+
+The change of #338 and #340 (9 classes) on a CI scratch org, 2026-12-23:
+
+| | All tests | Relevant tests |
+|---|---|---|
+| Tests | 2,744 | 410 (20 classes) |
+| Test step | 32.5 minutes | 3.5 minutes |
+
+The 410 tests covered almost the same part of each changed class as all tests did. The largest difference was about 1 point (`WorkflowBranchResume`, 75% and 76%).
 
 ## Consequences
 

@@ -42,7 +42,9 @@ its branch, and leave `base` empty. To see which tests an
 old change selects, set `base` and `head`. They select the files only: the run deploys and
 tests the code of the branch, not the old commit.
 
-A relevant run does not check the org-wide coverage. The nightly run does.
+A relevant run does not check the org-wide coverage. The nightly run does. Salesforce also
+checks that the selected tests cover 75% of each changed class. The run shows a lower value
+as a warning and does not fail for it.
 
 GitHub disables this workflow after 60 days with no repository activity. Then the nightly
 run and the label both stop. Enable it again in the Actions tab.

@@ -88,6 +88,10 @@ export function plan(changes, packageDirs) {
  * "passed", "failed" or "none". "none" is a good deployment with a selection that cannot be
  * trusted: it ran no test, or the org already had one of the classes. The caller must run all
  * tests, so that such a run is never green.
+ *
+ * Salesforce fails the deployment when the selected tests cover less than 75% of one class.
+ * That alone is "passed" with a warning: the project gate is the org-wide coverage of the
+ * nightly run, and some classes are below 75% with all tests too.
  */
 export function evaluate(json) {
   const r = json?.result;
@@ -108,7 +112,19 @@ export function evaluate(json) {
   const same = list(r?.files).filter((f) => /^Apex/.test(f.type) && f.state === "Unchanged");
   const unchanged = [...new Set(same.map((f) => f.fullName))];
   lines.push(...unchanged.map((name) => `The org already had this version of ${name}`));
-  const good = json?.status === 0 && r?.success === true && failures.length === 0;
+  const noFailure =
+    failures.length === 0 &&
+    list(r?.details?.componentFailures).length === 0 &&
+    Number(r?.numberComponentErrors ?? 0) === 0 &&
+    Number(r?.numberTestErrors ?? 0) === 0;
+  const onlyCoverage =
+    r?.done === true &&
+    r?.status === "Failed" &&
+    !r?.errorMessage &&
+    warnings.length > 0 &&
+    ran > 0 &&
+    ran === Number(r?.numberTestsTotal);
+  const good = noFailure && ((json?.status === 0 && r?.success === true) || onlyCoverage);
   if (!good) return { outcome: "failed", lines };
   return { outcome: ran > 0 && unchanged.length === 0 ? "passed" : "none", lines };
 }
@@ -197,6 +213,7 @@ function runTests({ files, result }, env) {
   }
   const { outcome, lines } = evaluate(json);
   summary(env, "Relevant Apex tests", lines);
+  for (const line of lines.filter((l) => l.startsWith("Coverage "))) console.log(`::warning::${line}`);
   output(env, "run_all", outcome === "none");
   if (outcome === "none") console.log("::warning::The selection cannot be trusted. Running all tests.");
   if (outcome === "failed") throw new Error("The relevant Apex tests did not pass.");
