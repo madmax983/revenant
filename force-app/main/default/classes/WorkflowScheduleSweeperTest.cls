@@ -114,7 +114,7 @@ public class WorkflowScheduleSweeperTest {
         .overlap('Allow')
         .build();
       sched.Last_Fired_Window__c = fireTime;
-      insert sched;
+      insert as system sched;
 
       WorkflowScheduleSweeper.sweep();
 
@@ -369,7 +369,7 @@ public class WorkflowScheduleSweeperTest {
         WHERE Id = :sched.Id
       ];
       sched.Last_Fired_Window__c = null;
-      update sched;
+      update as system sched;
 
       // Second sweep (same fire key → upsert should not duplicate).
       WorkflowScheduleSweeper.sweep();
@@ -400,7 +400,7 @@ public class WorkflowScheduleSweeperTest {
       insert sched;
       WorkflowScheduleSweeper.sweep();
       // Replay the same window: startOrGet resolves to the first instance.
-      update new Workflow_Schedule__c(
+      update as system new Workflow_Schedule__c(
         Id = sched.Id,
         Last_Fired_Window__c = null,
         Next_Fire_Window__c = null
@@ -931,7 +931,7 @@ public class WorkflowScheduleSweeperTest {
         .build();
       // A and B never fired (null window) → highest priority; C fired long ago.
       c.Last_Fired_Window__c = DateTime.now().addHours(-2);
-      insert new List<Workflow_Schedule__c>{ a, b, c };
+      insert as system new List<Workflow_Schedule__c>{ a, b, c };
 
       Test.startTest();
       WorkflowScheduleSweeper.sweep();

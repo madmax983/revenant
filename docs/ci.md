@@ -7,6 +7,7 @@ Every check runs in GitHub Actions. Each one also runs on your machine.
 | `ci.yml` | Apex format | `prettier --check` of all Apex classes and triggers | No |
 | `ci.yml` | LWC Jest | `npm run test:unit:coverage` | No |
 | `ci.yml` | Global API | `npm run test:global-api`, with the packaged-view compile (`REQUIRE_APEX_LS=1`) | No |
+| `ci.yml` | API version | `npm run test:api-version`: every `apiVersion` in `force-app` and `examples` equals `sourceApiVersion`. An older file runs with older sharing and access-mode defaults | No |
 | `ci.yml` | Apex compile (apex-ls) | `npm run check:apex-compile`: every package folder, with no org. See the note below | No |
 | `ci.yml` | CI org script | `npm run test:ci-org`: tests for `scripts/ci-org` with a fake `sf`, and a check of the keeper steps in `apex-tests.yml` | No |
 | `ci.yml` | Code Analyzer | `sf code-analyzer run`, rule selector `recommended` (PMD, ESLint, regex, retire-js, CPD, flow). Fails at High or worse | No |
@@ -79,6 +80,7 @@ npx prettier --check --plugin=prettier-plugin-apex "force-app/**/*.{cls,trigger}
 npm run test:unit
 npm run test:global-api
 npm run test:ci-org
+npm run test:api-version
 npm run check:apex-compile
 sf plugins install code-analyzer@5.16.0
 sf code-analyzer run --workspace force-app --workspace examples --rule-selector recommended --severity-threshold 2
