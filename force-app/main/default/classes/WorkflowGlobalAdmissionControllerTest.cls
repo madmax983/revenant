@@ -17,6 +17,7 @@ private class WorkflowGlobalAdmissionControllerTest {
           'reasons',
           'emergencyStop',
           'autoBrake',
+          'brakeOnThrottle',
           'capacityStatus',
           'ceiling',
           'inFlight',

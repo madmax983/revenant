@@ -133,6 +133,23 @@ describe("c-global-admission-panel", () => {
     expect(q(element, "admission-auto").textContent).toBe("On (Degraded)");
   });
 
+  it("shows the brake on throttle and its reason", async () => {
+    const element = await render(
+      envelope({
+        state: "BRAKED",
+        brakeOnThrottle: true,
+        capacityStatus: "THROTTLED",
+        reasons: ["CAPACITY_THROTTLED"],
+      }),
+    );
+    expect(q(element, "admission-auto").textContent).toBe(
+      "On for Throttled and Critical (Throttled)",
+    );
+    expect(q(element, "admission-reason").textContent).toBe(
+      "Async capacity throttled",
+    );
+  });
+
   it("marks a capped parked count", async () => {
     const element = await render(
       envelope({ parkedCount: 10000, parkedCapped: true }),

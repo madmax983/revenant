@@ -189,10 +189,20 @@ private class AsyncCapacityEvaluatorTest {
       )
     );
     Assert.areEqual(
-      AsyncCapacityEvaluator.STATUS_CRITICAL,
+      AsyncCapacityEvaluator.STATUS_THROTTLED,
       AsyncCapacityEvaluator.worst(
         new List<String>{
           AsyncCapacityEvaluator.STATUS_DEGRADED,
+          AsyncCapacityEvaluator.STATUS_THROTTLED,
+          AsyncCapacityEvaluator.STATUS_UNKNOWN
+        }
+      )
+    );
+    Assert.areEqual(
+      AsyncCapacityEvaluator.STATUS_CRITICAL,
+      AsyncCapacityEvaluator.worst(
+        new List<String>{
+          AsyncCapacityEvaluator.STATUS_THROTTLED,
           AsyncCapacityEvaluator.STATUS_CRITICAL,
           AsyncCapacityEvaluator.STATUS_HEALTHY
         }
@@ -289,8 +299,8 @@ private class AsyncCapacityEvaluatorTest {
   }
 
   @IsTest
-  static void elasticLimitIsTheDailyLimit() {
-    // Base limit 250,000 is spent. The elastic limit 500,000 gives more capacity.
+  static void spentStandardLimitWithElasticCapacityIsThrottled() {
+    // Standard limit 250,000 is spent. The elastic limit 500,000 still has capacity.
     AsyncCapacityEvaluator.Reading r = reading(250000, 250000, 0);
     r.dailyElasticLimit = 500000;
     r.queued = 10;
@@ -302,13 +312,142 @@ private class AsyncCapacityEvaluatorTest {
     Assert.areEqual(500000, daily.get('limit'));
     Assert.areEqual(50.00, daily.get('percent'));
     Assert.areEqual(true, daily.get('elastic'));
-    Assert.areEqual(AsyncCapacityEvaluator.STATUS_HEALTHY, daily.get('status'));
+    Assert.areEqual(250000, daily.get('standardLimit'));
+    Assert.areEqual(100.00, daily.get('standardPercent'));
+    Assert.areEqual(
+      AsyncCapacityEvaluator.STATUS_THROTTLED,
+      daily.get('status')
+    );
+    Assert.areEqual(
+      AsyncCapacityEvaluator.STATUS_THROTTLED,
+      result.get('status')
+    );
+    Assert.areEqual(true, result.get('throttled'));
     Map<String, Object> backlog = metricFor(
       result,
       AsyncCapacityEvaluator.METRIC_BACKLOG
     );
     Assert.areEqual(250000, backlog.get('limit'), 'Elastic limit minus used');
-    Assert.areEqual(false, result.get('chainAtRisk'));
+    Assert.areEqual(
+      false,
+      result.get('chainAtRisk'),
+      'Throttled jobs still enqueue'
+    );
+  }
+
+  @IsTest
+  static void dailyStatusAtEachElasticBoundary() {
+    // Standard 1,000 and elastic 2,000. Warn 80, crit 95.
+    Map<Integer, String> expected = new Map<Integer, String>{
+      0 => AsyncCapacityEvaluator.STATUS_HEALTHY,
+      799 => AsyncCapacityEvaluator.STATUS_HEALTHY,
+      800 => AsyncCapacityEvaluator.STATUS_DEGRADED,
+      999 => AsyncCapacityEvaluator.STATUS_DEGRADED,
+      1000 => AsyncCapacityEvaluator.STATUS_THROTTLED,
+      1600 => AsyncCapacityEvaluator.STATUS_THROTTLED,
+      1899 => AsyncCapacityEvaluator.STATUS_THROTTLED,
+      1900 => AsyncCapacityEvaluator.STATUS_CRITICAL,
+      2000 => AsyncCapacityEvaluator.STATUS_CRITICAL
+    };
+    for (Integer used : expected.keySet()) {
+      AsyncCapacityEvaluator.Reading r = reading(used, 1000, 0);
+      r.dailyElasticLimit = 2000;
+      Map<String, Object> result = AsyncCapacityEvaluator.evaluate(
+        r,
+        defaults()
+      );
+      Assert.areEqual(
+        expected.get(used),
+        metricFor(result, AsyncCapacityEvaluator.METRIC_DAILY_ASYNC)
+          .get('status'),
+        'Used ' + used
+      );
+      Assert.areEqual(
+        used >= 1900,
+        result.get('chainAtRisk'),
+        'Chain risk at ' + used
+      );
+      Assert.areEqual(
+        used >= 1000,
+        result.get('throttled'),
+        'Throttled at ' + used
+      );
+    }
+  }
+
+  @IsTest
+  static void elasticLimitEqualToStandardGivesNoCapacity() {
+    // A sandbox: the elastic limit adds nothing, so a spent limit is Critical.
+    AsyncCapacityEvaluator.Reading r = reading(250000, 250000, 0);
+    r.dailyElasticLimit = 250000;
+    Map<String, Object> result = AsyncCapacityEvaluator.evaluate(r, defaults());
+    Map<String, Object> daily = metricFor(
+      result,
+      AsyncCapacityEvaluator.METRIC_DAILY_ASYNC
+    );
+    Assert.areEqual(false, daily.get('elastic'));
+    Assert.isNull(daily.get('standardLimit'), 'No separate standard limit');
+    Assert.isNull(daily.get('standardPercent'), 'No separate percent');
+    Assert.areEqual(
+      AsyncCapacityEvaluator.STATUS_CRITICAL,
+      daily.get('status')
+    );
+    Assert.areEqual(false, result.get('throttled'));
+    Assert.areEqual(true, result.get('chainAtRisk'));
+  }
+
+  @IsTest
+  static void backlogThatReachesTheStandardLimitIsDegraded() {
+    // 500 standard and 1,500 elastic executions are left. The backlog of 450 is 30%
+    // of the elastic amount but 90% of the standard amount.
+    AsyncCapacityEvaluator.Reading r = reading(500, 1000, 0);
+    r.dailyElasticLimit = 2000;
+    r.queued = 450;
+    Map<String, Object> backlog = metricFor(
+      AsyncCapacityEvaluator.evaluate(r, defaults()),
+      AsyncCapacityEvaluator.METRIC_BACKLOG
+    );
+    Assert.areEqual(30.00, backlog.get('percent'));
+    Assert.areEqual(500, backlog.get('standardLimit'));
+    Assert.areEqual(90.00, backlog.get('standardPercent'));
+    Assert.areEqual(
+      AsyncCapacityEvaluator.STATUS_DEGRADED,
+      backlog.get('status')
+    );
+  }
+
+  @IsTest
+  static void throttledIsWorseThanAnUnknownBacklog() {
+    AsyncCapacityEvaluator.Reading r = reading(1000, 1000, null);
+    r.dailyElasticLimit = 2000;
+    Map<String, Object> result = AsyncCapacityEvaluator.evaluate(r, defaults());
+    Assert.areEqual(
+      AsyncCapacityEvaluator.STATUS_UNKNOWN,
+      metricFor(result, AsyncCapacityEvaluator.METRIC_BACKLOG).get('status')
+    );
+    Assert.areEqual(
+      AsyncCapacityEvaluator.STATUS_THROTTLED,
+      result.get('status')
+    );
+  }
+
+  @IsTest
+  static void effectiveLimitUsesElasticOnlyWhenItIsLarger() {
+    Assert.areEqual(
+      2000,
+      AsyncCapacityEvaluator.effectiveDailyLimit(1000, 2000)
+    );
+    for (Integer elastic : new List<Integer>{ null, 0, 500, 1000 }) {
+      Assert.areEqual(
+        1000,
+        AsyncCapacityEvaluator.effectiveDailyLimit(1000, elastic),
+        'Elastic ' + elastic
+      );
+    }
+    Assert.isNull(
+      AsyncCapacityEvaluator.effectiveDailyLimit(null, 2000),
+      'Standard limit not known'
+    );
   }
 
   @IsTest

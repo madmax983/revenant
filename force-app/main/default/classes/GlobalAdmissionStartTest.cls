@@ -94,12 +94,22 @@ public class GlobalAdmissionStartTest {
     Boolean autoBrake,
     Integer ceiling
   ) {
+    configure(stop, autoBrake, false, ceiling);
+  }
+
+  private static void configure(
+    Boolean stop,
+    Boolean autoBrake,
+    Boolean brakeOnThrottle,
+    Integer ceiling
+  ) {
     GlobalAdmissionBrake.configOverride = (Revenant_Config__mdt) JSON.deserialize(
       JSON.serialize(
         new Map<String, Object>{
           'DeveloperName' => 'Default',
           'Emergency_Stop__c' => stop,
           'Auto_Brake_On_Capacity__c' => autoBrake,
+          'Auto_Brake_On_Throttle__c' => brakeOnThrottle,
           'Global_Max_Active_Instances__c' => ceiling
         }
       ),
@@ -543,6 +553,32 @@ public class GlobalAdmissionStartTest {
         GlobalAdmissionPolicy.REASON_CAPACITY_CRITICAL,
         GlobalAdmissionBrake.evaluate().reason,
         'Reason is capacity'
+      );
+    }
+  }
+
+  @IsTest
+  static void throttledCapacityParksOnlyWithBrakeOnThrottle() {
+    System.runAs(new User(Id = UserInfo.getUserId())) {
+      WorkflowEngine.disableQueueableInTest = true;
+      GlobalAdmissionBrake.capacityStatusOverride = 'THROTTLED';
+      configure(false, true, false, null);
+      Assert.isNull(
+        reload(startOne('throttle-1')).Global_Admission__c,
+        'The Critical brake admits the start'
+      );
+      configure(false, false, true, null);
+      Workflow_Instance__c parked = reload(startOne('throttle-2'));
+      Assert.areEqual(
+        GlobalAdmissionPolicy.STATE_PARKED,
+        parked.Global_Admission__c,
+        'Throttled capacity parks the start'
+      );
+      Assert.areEqual('Suspended', parked.Status__c, 'Parked, not dropped');
+      Assert.areEqual(
+        GlobalAdmissionPolicy.REASON_CAPACITY_THROTTLED,
+        GlobalAdmissionBrake.evaluate().reason,
+        'Reason is throttling'
       );
     }
   }

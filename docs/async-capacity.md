@@ -41,9 +41,10 @@ The panel also shows these counts. They have no status:
   `sf org list limits`.
 - The daily value is a rolling 24 hour count. The default limit is 250,000 or
   200 × the number of user licenses, whichever is larger.
-- When the org has an elastic limit (`DailyAsyncApexElasticExecutions` above
-  0), the panel uses it as the daily limit and shows "Elastic limit" on the
-  row. `StepGovernor` uses the same rule.
+- When the elastic limit (`DailyAsyncApexElasticExecutions`) is above the
+  standard limit, the panel uses it as the daily limit. The row also shows the
+  standard limit and its percent. `StepGovernor` uses the same rule. See
+  [Elastic Limits](#elastic-limits).
 - `Limits.getAsyncCalls()` and `Limits.getLimitAsyncCalls()` are "reserved
   for future use". They do not give the daily org count. The panel uses
   `System.OrgLimits` for this reason. `OrgLimits` costs no SOQL.
@@ -93,17 +94,18 @@ The panel also shows these counts. They have no status:
 Percent = used / limit × 100, rounded half up to 2 places. The status uses
 the percent that the panel shows.
 
-| Status       | Rule                                                                                      | What to do                                                                                                                       |
-| ------------ | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| **Healthy**  | percent < warn                                                                            | No action is necessary.                                                                                                          |
-| **Degraded** | warn ≤ percent < crit                                                                     | Find the jobs that use async capacity (**Setup → Apex Jobs**). Start fewer new instances. Move batch work to a later time.       |
-| **Critical** | percent ≥ crit                                                                            | Pause definitions that are not critical. Stop or move batch jobs. When capacity is normal again, look for orphaned instances.    |
-| **Unknown**  | No limit, a limit of 0 or less, a failed `AsyncApexJob` read, or a lower bound below crit | Capacity data is not available. Examine the org limits (`sf org list limits`) and **Setup → Apex Jobs**. Unknown is not Healthy. |
+| Status        | Rule                                                                                      | What to do                                                                                                                                             |
+| ------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Healthy**   | percent < warn                                                                            | No action is necessary.                                                                                                                                |
+| **Degraded**  | warn ≤ percent < crit                                                                     | Find the jobs that use async capacity (**Setup → Apex Jobs**). Start fewer new instances. Move batch work to a later time.                             |
+| **Throttled** | Daily used ≥ standard limit, and the elastic percent < crit                               | The org runs on its elastic capacity. Start fewer new instances. Move batch work to a later time. To park new starts, set `Auto_Brake_On_Throttle__c`. |
+| **Critical**  | percent ≥ crit                                                                            | Pause definitions that are not critical. Stop or move batch jobs. When capacity is normal again, look for orphaned instances.                          |
+| **Unknown**   | No limit, a limit of 0 or less, a failed `AsyncApexJob` read, or a lower bound below crit | Capacity data is not available. Examine the org limits (`sf org list limits`) and **Setup → Apex Jobs**. Unknown is not Healthy.                       |
 
 - When no daily executions are left, the pending executions metric is Unknown. The
   daily metric is then Critical.
-- The overall status is the worst metric. Rank: Critical, Degraded, Unknown,
-  Healthy.
+- The overall status is the worst metric. Rank: Critical, Throttled, Degraded,
+  Unknown, Healthy.
 - When one or more metrics are **Critical**, the panel shows a red **Chain
   handoff at risk** alert.
 - When the `OrgLimits` read fails, the panel shows "Async Apex capacity is
@@ -111,6 +113,40 @@ the percent that the panel shows.
 - Orphaned instances: the watchdog reclaims them (see
   [watchdog-liveness.md](watchdog-liveness.md)). To pause a definition, use
   **Pause** on the dashboard.
+
+## Elastic Limits
+
+Issue #341. With elastic limits on, an org can enqueue async Apex jobs above its
+standard daily limit, up to the elastic limit. Salesforce runs the jobs above the
+standard limit at a throttled rate. The enqueue works, but each handoff of a
+workflow can wait longer. Above the elastic limit, the enqueue fails.
+
+Example with a standard limit of 250,000, an elastic limit of 500,000 and the
+default thresholds:
+
+| Daily used | Percent | Percent of standard | Status        |
+| ---------- | ------- | ------------------- | ------------- |
+| 150,000    | 30%     | 60%                 | **Healthy**   |
+| 200,000    | 40%     | 80%                 | **Degraded**  |
+| 250,000    | 50%     | 100%                | **Throttled** |
+| 475,000    | 95%     | 190%                | **Critical**  |
+
+- Degraded: a metric that is below warn on the elastic limit is Degraded when it
+  is at or above warn on the standard limit. The pending executions metric uses
+  the standard executions that are left. Throttling is near.
+- Throttled is not **Chain handoff at risk**. The panel shows a separate notice.
+- To turn on elastic limits, an admin goes to **Setup → Apex Settings** and
+  selects **Use elastic limits for asynchronous Apex jobs**. Revenant does not
+  change this setting.
+- A beta report says that sandboxes and other non-production orgs get no more
+  capacity. The elastic limit is then equal to the standard limit, and the panel
+  uses the standard limit.
+- `ctx.shouldYield()` compares use with the elastic limit, not with the standard
+  limit. A yield costs one more execution, so it does not help a throttled org.
+- These rules come from third-party posts and extracts of the Apex Developer
+  Guide. Issue #341 lists what to confirm in an org.
+
+See [ADR 0023](adr/0023-elastic-async-throttling.md).
 
 ## Configure
 
@@ -136,7 +172,7 @@ apply to all metrics.
   not call the read. A test examines their source.
 - The global admission brake (#136) calls the read through
   `WorkflowAsyncCapacityService.currentStatus()` when `Auto_Brake_On_Capacity__c`
-  is on: at a new start, at the first hop of a start that waits, and in the
+  or `Auto_Brake_On_Throttle__c` is on: at a new start, at the first hop of a start that waits, and in the
   watchdog sweep. It calls it one time for each transaction. An in-flight
   instance does not call it.
 - The view gate (`WorkflowDashboardSupport.checkAuthorization`) can add its
@@ -146,7 +182,8 @@ apply to all metrics.
 
 - The panel is a snapshot. It does not alert. Alerts are #127.
 - The panel does not throttle starts. To park new starts while the status is
-  Critical, set `Auto_Brake_On_Capacity__c`. See
+  Critical, set `Auto_Brake_On_Capacity__c`. To park them while the status is
+  Throttled or Critical, set `Auto_Brake_On_Throttle__c`. See
   [global-admission-brake.md](global-admission-brake.md). Per-definition
   throttling is #91 and #28.
 - A burst can change the status from Degraded to Critical in minutes. Click

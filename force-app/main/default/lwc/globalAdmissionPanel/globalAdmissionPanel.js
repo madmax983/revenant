@@ -10,11 +10,13 @@ import getGlobalAdmission from "@salesforce/apex/WorkflowGlobalAdmissionControll
 const REASON_LABELS = {
   EMERGENCY_STOP: "Emergency stop",
   CAPACITY_CRITICAL: "Async capacity critical",
+  CAPACITY_THROTTLED: "Async capacity throttled",
   CEILING: "Global ceiling reached",
 };
 const CAPACITY_LABELS = {
   HEALTHY: "Healthy",
   DEGRADED: "Degraded",
+  THROTTLED: "Throttled",
   CRITICAL: "Critical",
   UNKNOWN: "Unknown",
 };
@@ -108,14 +110,15 @@ export default class GlobalAdmissionPanel extends LightningElement {
   }
 
   get autoBrakeLabel() {
-    if (this.data.autoBrake !== true) {
+    const onThrottle = this.data.brakeOnThrottle === true;
+    if (this.data.autoBrake !== true && !onThrottle) {
       return "Off";
     }
     const status = this.data.capacityStatus;
     const capacity = isMissing(status)
       ? "capacity not available"
       : labelFor(CAPACITY_LABELS, status);
-    return `On (${capacity})`;
+    return `${onThrottle ? "On for Throttled and Critical" : "On"} (${capacity})`;
   }
 
   get ceilingLabel() {

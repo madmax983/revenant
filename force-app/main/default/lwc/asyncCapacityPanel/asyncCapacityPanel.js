@@ -1,7 +1,7 @@
 /**
  * Async Apex Capacity panel for System Doctor (#129). It shows the daily async Apex
- * executions and the flex queue as percent used, with a Healthy / Degraded / Critical
- * status. Apex sets the statuses. This component only adds labels. It reads once on
+ * executions and the flex queue as percent used, with a Healthy / Degraded / Throttled /
+ * Critical status. Apex sets the statuses. This component only adds labels. It reads once on
  * connect. System Doctor creates it again on each refresh.
  */
 import { LightningElement } from "lwc";
@@ -18,6 +18,12 @@ const STATUS = {
     badgeClass: "slds-badge slds-theme_warning",
     action:
       "Find the jobs that use async capacity (Setup > Apex Jobs). Start fewer new instances. Move batch work to a later time.",
+  },
+  THROTTLED: {
+    label: "Throttled",
+    badgeClass: "slds-badge slds-theme_warning",
+    action:
+      "The org used its standard daily limit. Start fewer new instances. Move batch work to a later time. The daily count is a rolling 24 hour count, so capacity comes back during the day.",
   },
   CRITICAL: {
     label: "Critical",
@@ -114,6 +120,11 @@ export default class AsyncCapacityPanel extends LightningElement {
     return this.data.chainAtRisk === true;
   }
 
+  // Critical has its own alert, so only one alert shows.
+  get showThrottled() {
+    return this.data.throttled === true && !this.chainAtRisk;
+  }
+
   get metricRows() {
     const metrics = Array.isArray(this.data.metrics) ? this.data.metrics : [];
     return metrics.filter(Boolean).map((m, index) => {
@@ -123,6 +134,11 @@ export default class AsyncCapacityPanel extends LightningElement {
         key: m.key || `metric-${index}`,
         label: m.label,
         isElastic: m.elastic === true,
+        elasticLabel: isMissing(m.standardLimit)
+          ? "Elastic limit"
+          : `Elastic limit. Standard limit ${formatCount(m.standardLimit)} (${
+              isMissing(m.standardPercent) ? MISSING : `${m.standardPercent}%`
+            } used)`,
         usageLabel: `${formatCount(m.used)} / ${formatCount(m.limit)}`,
         // A capped read or a batch job with no size gives a lower bound.
         percentLabel: hasPercent

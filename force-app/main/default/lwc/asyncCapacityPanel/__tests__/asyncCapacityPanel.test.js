@@ -106,6 +106,60 @@ describe("c-async-capacity-panel", () => {
     expect(q(element, "capacity-risk")).toBeNull();
   });
 
+  const throttledDaily = {
+    key: "DAILY_ASYNC",
+    label: "Daily async Apex executions",
+    used: 250000,
+    limit: 500000,
+    percent: 50,
+    elastic: true,
+    standardLimit: 250000,
+    standardPercent: 100,
+    status: "THROTTLED",
+  };
+
+  it("renders a Throttled badge, a throttle notice and no risk alert", async () => {
+    const element = await render(
+      envelope({
+        status: "THROTTLED",
+        throttled: true,
+        metrics: [throttledDaily],
+      }),
+    );
+    const badge = q(element, "capacity-status");
+    expect(badge.textContent).toBe("Throttled");
+    expect(badge.className).toContain("slds-theme_warning");
+    expect(q(element, "capacity-throttled").textContent).toContain(
+      "Async Apex is throttled",
+    );
+    expect(q(element, "capacity-risk")).toBeNull();
+    expect(q(element, "capacity-action").textContent).toContain(
+      "standard daily limit",
+    );
+    expect(q(element, "metric-elastic").textContent).toBe(
+      `Elastic limit. Standard limit ${(250000).toLocaleString()} (100% used)`,
+    );
+  });
+
+  it("shows only the risk alert when throttled and Critical", async () => {
+    const element = await render(
+      envelope({ status: "CRITICAL", chainAtRisk: true, throttled: true }),
+    );
+    expect(q(element, "capacity-risk")).not.toBeNull();
+    expect(q(element, "capacity-throttled")).toBeNull();
+  });
+
+  it("shows a plain elastic label when the standard limit is missing", async () => {
+    const element = await render(
+      envelope({
+        metrics: [
+          { ...throttledDaily, standardLimit: null, standardPercent: null },
+        ],
+      }),
+    );
+    expect(q(element, "metric-elastic").textContent).toBe("Elastic limit");
+  });
+
   it("renders the chain handoff risk alert when Critical", async () => {
     const element = await render(
       envelope({ status: "CRITICAL", chainAtRisk: true }),

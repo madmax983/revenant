@@ -15,11 +15,12 @@ throw.
 Set the controls on `Revenant_Config__mdt` record `Default`. No deploy is
 necessary. The next start uses the new value.
 
-| Field                            | Type     | Effect                                                                                                             |
-| -------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
-| `Emergency_Stop__c`              | Checkbox | Parks all new starts.                                                                                              |
-| `Auto_Brake_On_Capacity__c`      | Checkbox | Parks new starts while the #129 capacity status is **Critical**. **Unknown** does not park.                        |
-| `Global_Max_Active_Instances__c` | Number   | Org-wide maximum of global slots. A new start parks when the count is at this value. Blank, 0 or less: no ceiling. |
+| Field                            | Type     | Effect                                                                                                                                                               |
+| -------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Emergency_Stop__c`              | Checkbox | Parks all new starts.                                                                                                                                                |
+| `Auto_Brake_On_Capacity__c`      | Checkbox | Parks new starts while the #129 capacity status is **Critical**. **Unknown** does not park.                                                                          |
+| `Auto_Brake_On_Throttle__c`      | Checkbox | Parks new starts while the capacity status is **Throttled** or **Critical** (#341). It works with or without `Auto_Brake_On_Capacity__c`. **Unknown** does not park. |
+| `Global_Max_Active_Instances__c` | Number   | Org-wide maximum of global slots. A new start parks when the count is at this value. Blank, 0 or less: no ceiling.                                                   |
 
 - To stop all new starts, go to **Setup → Custom Metadata Types → Revenant
   Config → Manage Records → Default**. Select **Emergency Stop**. This is one
@@ -33,7 +34,10 @@ necessary. The next start uses the new value.
   Capacity** panel. The brake uses the same #129 read. It adds no new read.
   The thresholds are `Async_Capacity_Thresholds__c`. See
   [async-capacity.md](async-capacity.md).
-- With all three controls off, admission is the same as before this feature.
+- **Throttled** means that the org used its standard daily limit and runs on its
+  elastic limit. The daily count is a rolling 24 hour count, so starts can stay
+  parked for hours. In-flight instances continue at the throttled rate.
+- With all controls off, admission is the same as before this feature.
 
 ## States
 
@@ -147,12 +151,12 @@ applies it. If the reconcile does not run, the sweep applies it at its end.
 Start path, for each transaction. The engine keeps the decision for the
 transaction. A bulk start reads the brake one time.
 
-| Controls          | SOQL                                 | DML                                             | Async                 |
-| ----------------- | ------------------------------------ | ----------------------------------------------- | --------------------- |
-| All off           | 0                                    | 0                                               | Same as before        |
-| Emergency stop on | 0                                    | 0 (scalar), +1 (bulk, if no definition ceiling) | 1 less (no first hop) |
-| Auto-brake on     | +1 (`AsyncApexJob`, max 2,001 rows)  | Same as emergency stop                          | 1 less when braked    |
-| Ceiling set       | +1 (`$global` row), +1 (parked rows) | Same as emergency stop                          | 1 less when braked    |
+| Controls            | SOQL                                 | DML                                             | Async                 |
+| ------------------- | ------------------------------------ | ----------------------------------------------- | --------------------- |
+| All off             | 0                                    | 0                                               | Same as before        |
+| Emergency stop on   | 0                                    | 0 (scalar), +1 (bulk, if no definition ceiling) | 1 less (no first hop) |
+| A capacity brake on | +1 (`AsyncApexJob`, max 2,001 rows)  | Same as emergency stop                          | 1 less when braked    |
+| Ceiling set         | +1 (`$global` row), +1 (parked rows) | Same as emergency stop                          | 1 less when braked    |
 
 A start that finds a parked backlog publishes one RUN_STEP event for each
 backlog row (max 10), one time for each transaction (+1 DML, the publish). It
@@ -215,7 +219,7 @@ This repository has no separate operator audit log (#62). The brake uses the
 Workflow Dashboard → **System Doctor** → **Global Admission**.
 
 - **Open** or **Braked**, with each reason: Emergency stop, Async capacity
-  critical, Global ceiling reached.
+  critical, Async capacity throttled, Global ceiling reached.
 - The controls, the global slots used and the ceiling.
 - The number of starts that the brake parked (max 10,000, then "10,000+").
 

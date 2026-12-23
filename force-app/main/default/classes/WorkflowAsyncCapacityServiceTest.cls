@@ -66,7 +66,10 @@ private class WorkflowAsyncCapacityServiceTest {
         if (limitsMap.containsKey('DailyAsyncApexElasticExecutions')) {
           Integer elastic = limitsMap.get('DailyAsyncApexElasticExecutions')
             .getLimit();
-          expected = elastic > 0 ? elastic : expected;
+          expected = AsyncCapacityEvaluator.effectiveDailyLimit(
+            expected,
+            elastic
+          );
         }
         Assert.areEqual(expected, daily.get('limit'));
         Assert.isNotNull(daily.get('used'));
