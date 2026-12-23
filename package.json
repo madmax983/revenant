@@ -9,6 +9,7 @@
     "quickstart": "node scripts/quickstart/smoke.mjs",
     "test:determinism-lint": "cargo test --manifest-path tools/revenant-lint/Cargo.toml && npm --prefix tools/sf-plugin-revenant ci && npm --prefix tools/sf-plugin-revenant run build && npm --prefix tools/sf-plugin-revenant test",
     "test:ci-org": "node --test scripts/ci-org/ci-org.test.mjs scripts/ci-org/workflow.test.mjs",
+    "test:api-version": "node --test scripts/api-version/check.test.mjs && node scripts/api-version/check.mjs",
     "check:apex-compile": "node scripts/apex-compile/check.mjs"
   },
   "devDependencies": {

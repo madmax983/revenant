@@ -3,6 +3,7 @@
 # lwc:           LWC Jest tests.
 # global-api:    the frozen global API manifest and the packaged-view compile.
 # ci-org:        tests for the shared CI scratch org script (scripts/ci-org). No org.
+# api-version:   every class and trigger is on sourceApiVersion, with tests for the check.
 # apex-compile:  apex-ls compiles every package folder. No org, no scratch org signup.
 # code-analyzer: Salesforce Code Analyzer (PMD, ESLint, regex, retire-js, CPD, flow).
 #                The job fails on High (severity 2) or worse. The full report is an artifact.
@@ -112,6 +113,18 @@ jobs:
           REQUIRE_APEX_LS: "1"
           REQUIRE_SUBMODULES: "1"
 
+  api-version:
+    name: API version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check
+        run: npm run test:api-version
+
   ci-org:
     name: CI org script
     runs-on: ubuntu-latest
@@ -163,7 +176,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [format, lwc, global-api, apex-compile, ci-org, code-analyzer]
+    needs: [format, lwc, global-api, api-version, apex-compile, ci-org, code-analyzer]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed

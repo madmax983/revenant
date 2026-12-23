@@ -288,8 +288,10 @@ public inherited sharing class WorkflowTimeoutJob implements Schedulable {
   /**
    * @description Queueable variant of the timeout watchdog, used when a step's deadline is
    * enforced asynchronously on the queueable job path rather than the scheduler.
+   * It runs without sharing, so a deadline is enforced even when the user who queued the
+   * job cannot see the instance.
    */
-  public class QueueableTimeoutJob implements Queueable {
+  public without sharing class QueueableTimeoutJob implements Queueable {
     private Id instanceId;
     private String stepName;
 
@@ -323,7 +325,7 @@ public inherited sharing class WorkflowTimeoutJob implements Schedulable {
    * exception the step deadline would otherwise go unenforced and the failure unrecorded;
    * this logs it. The success path is untouched (it only acts on UNHANDLED_EXCEPTION).
    */
-  public class TimeoutJobFinalizer implements Finalizer {
+  public without sharing class TimeoutJobFinalizer implements Finalizer {
     private final Id instanceId;
     private final String stepName;
 

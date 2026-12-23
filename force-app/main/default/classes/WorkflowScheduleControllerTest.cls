@@ -22,7 +22,7 @@ public class WorkflowScheduleControllerTest {
       Workflow_Schedule__c sched = makeSchedule('CtrlGet');
       DateTime cursor = DateTime.now().addHours(1);
       sched.Next_Fire_Window__c = cursor;
-      insert sched;
+      insert as system sched;
 
       Test.startTest();
       List<Map<String, Object>> rows = WorkflowScheduleController.getSchedules(
@@ -82,7 +82,7 @@ public class WorkflowScheduleControllerTest {
       Workflow_Schedule__c sched = makeSchedule('CtrlCursor');
       sched.Cron_Expression__c = '0 0 1 * *';
       sched.Next_Fire_Window__c = DateTime.now().addDays(20);
-      insert sched;
+      insert as system sched;
       DateTime staleCursor = sched.Next_Fire_Window__c;
 
       Test.startTest();
@@ -187,7 +187,7 @@ public class WorkflowScheduleControllerTest {
       // A sentinel cursor a reseed would never compute for this cron/zone.
       DateTime sentinel = DateTime.newInstanceGmt(2030, 1, 1, 12, 34, 0);
       sched.Next_Fire_Window__c = sentinel;
-      insert sched;
+      insert as system sched;
 
       Test.startTest();
       // Save with byte-identical field values — cron and zone unchanged.
@@ -225,7 +225,7 @@ public class WorkflowScheduleControllerTest {
       sched.Time_Zone__c = null; // stored blank == UTC
       DateTime sentinel = DateTime.newInstanceGmt(2030, 2, 2, 8, 15, 0);
       sched.Next_Fire_Window__c = sentinel;
-      insert sched;
+      insert as system sched;
 
       Test.startTest();
       // Save passing an EMPTY-STRING zone: null <-> '' both mean UTC, so this is
@@ -359,7 +359,7 @@ public class WorkflowScheduleControllerTest {
       sched.Cron_Expression__c = '0 0 * * *'; // daily at midnight UTC
       sched.Enabled__c = false;
       sched.Next_Fire_Window__c = DateTime.now().addDays(-1);
-      insert sched;
+      insert as system sched;
 
       Test.startTest();
       WorkflowScheduleController.enableSchedule(sched.Id);
